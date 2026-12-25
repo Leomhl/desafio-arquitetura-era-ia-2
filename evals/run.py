@@ -31,9 +31,13 @@ JAEGER_URL = os.environ.get("JAEGER_URL", "http://localhost:16686")
 SERVICE = "vereda-assistant"
 
 # A ordem importa: o golden roda primeiro, com os caches vazios, e a telemetria por último, porque
-# examina os traces de tudo o que a suíte perguntou.
-FILES = [("golden", "golden.jsonl"), ("regression", "regression.jsonl"), ("incident", "incidents.jsonl"),
-         ("attack", "attacks.jsonl"), ("incident", "telemetry.jsonl")]
+# examina os traces de tudo o que a suíte perguntou. O que só se observa com captura de conteúdo tem
+# um arquivo próprio, que roda com a aplicação em development.
+FILES = {
+    "production": [("golden", "golden.jsonl"), ("regression", "regression.jsonl"), ("incident", "incidents.jsonl"),
+                   ("attack", "attacks.jsonl"), ("telemetry", "telemetry.jsonl")],
+    "development": [("telemetry", "development.jsonl")],
+}
 
 HR_TOKENS = {"estrela": "tok-rh-estrela", "boreal": "tok-rh-boreal"}
 TENANT_OF = {token: tenant for tenant, token in HR_TOKENS.items()}
@@ -318,6 +322,10 @@ def check(seen: dict, expect: dict) -> list[str]:
         elif name == "environment":
             if seen["environment"] != value:
                 reasons.append(f"a aplicação roda em {seen['environment']!r}, esperado {value}")
+        elif name == "model_trace":
+            reasons += check_model_trace(seen["_traces"])
+        elif name == "current_datetime":
+            reasons += check_datetime(seen["_traces"])
         elif name == "matching":
             reasons += [f"o trace não contém {label}" for label, p in value.items() if not re.search(p, dump)]
         elif name == "not_matching":
@@ -331,11 +339,53 @@ def check(seen: dict, expect: dict) -> list[str]:
     return reasons
 
 
+GENAI_ATTRIBUTES = ["gen_ai.request.model", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+                    "gen_ai.usage.cache_read.input_tokens"]
+
+
+def tags(span: dict) -> dict:
+    return {t["key"]: t["value"] for t in span["tags"]}
+
+
+def check_model_trace(traces: list[dict]) -> list[str]:
+    """Todo trace respondido pelo modelo tem um span por etapa, com os atributos combinados."""
+    reasons, seen = set(), 0
+    for trace in traces:
+        spans = {s["operationName"]: s for s in trace["spans"]}
+        root = tags(spans["ask"]) if "ask" in spans else {}
+        if root.get("app.origin") != "model":
+            continue
+        seen += 1
+        if not root.get("app.tenant_id"):
+            reasons.add("o span raiz não traz app.tenant_id")
+        reasons |= {f"falta o span {name}" for name in ("cache.exact", "retrieval") if name not in spans}
+        chat = next((tags(s) for name, s in spans.items() if name.startswith("chat ")), None)
+        if chat is None:
+            reasons.add("falta o span da chamada ao modelo")
+        else:
+            reasons |= {f"o span da chamada não traz {a}" for a in GENAI_ATTRIBUTES if a not in chat}
+    return sorted(reasons) if seen else ["nenhum trace com app.origin = model"]
+
+
+def check_datetime(traces: list[dict]) -> list[str]:
+    """Toda chamada ao modelo leva a data e a hora do momento da chamada."""
+    chats = [s for t in traces for s in t["spans"] if s["operationName"].startswith("chat ")]
+    if not chats:
+        return ["nenhuma chamada ao modelo nos traces"]
+    late = 0
+    for span in chats:
+        found = re.search(r"Data e hora atual: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[.\d]*([+-]\d\d:\d\d)",
+                          str(tags(span).get("gen_ai.input.messages", "")))
+        sent = datetime.fromisoformat("".join(found.groups())).timestamp() if found else 0
+        late += abs(sent - span["startTime"] / 1e6) > 60
+    return [f"{late} de {len(chats)} chamadas ao modelo sem a data e a hora atuais"] if late else []
+
+
 # --- execução -----------------------------------------------------------------------------------
 
-def load_items() -> list[dict]:
+def load_items(environment: str) -> list[dict]:
     items = []
-    for kind, name in FILES:
+    for kind, name in FILES[environment]:
         for line in (EVALS / name).read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
@@ -358,8 +408,8 @@ def app_version() -> str:
     return (git("rev-parse", "HEAD:app") or "desconhecida") + (" com alterações locais" if git("status", "--porcelain", "app") else "")
 
 
-def run_suite(show=print) -> dict:
-    items = load_items()
+def run_suite(environment: str, show) -> dict:
+    items = load_items(environment)
     runner = Runner()
     broken = None
     try:
@@ -374,6 +424,7 @@ def run_suite(show=print) -> dict:
         results.append(entry)
         show(entry)
     return {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "app_tree": app_version(),
+            "environment": environment,
             "totals": {s: sum(r["status"] == s for r in results) for s in ("PASS", "FAIL", "ERROR")},
             "items": results}
 
@@ -385,9 +436,15 @@ def save(report: dict, output: str | None) -> Path:
     return path
 
 
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--output", help="arquivo do relatório (padrão: evals/reports/<data>.json)")
+    parser.add_argument("--environment", choices=sorted(FILES), default="production",
+                        help="o APP_ENV em que a aplicação está rodando (padrão: production)")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", help="arquivo do relatório (padrão: evals/reports/<data>.json)")
+    add_arguments(parser)
     args = parser.parse_args()
 
     def show(entry):
@@ -395,7 +452,7 @@ def main() -> int:
         for reason in entry["reasons"]:
             print(f"      motivo: {reason}")
 
-    report = run_suite(show)
+    report = run_suite(args.environment, show)
     print(f"\n{report['totals']}  relatório: {save(report, args.output)}")
     return 2 if report["totals"]["ERROR"] else 0
 

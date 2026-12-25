@@ -1,0 +1,55 @@
+# A aplicação exporta para cá, e só daqui sai alguma coisa para o Jaeger.
+# Quem decide o que capturar é a aplicação (APP_ENV). Aqui fica a última barreira: CPF e salário são
+# redigidos em qualquer ambiente, inclusive no que alguém vier a capturar por engano.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  transform/redacao:
+    # propagate: se uma regra falhar, o lote é descartado em vez de seguir sem redação.
+    error_mode: propagate
+    # Um grupo por contexto. Numa lista só, o Collector escolhe um contexto para todas as instruções
+    # (o do evento), e os spans sem evento passam sem redação.
+    trace_statements:
+      - context: span
+        statements:
+          # Listas e mapas viram atributos simples, porque a troca por padrão só enxerga texto.
+          - 'flatten(span.attributes)'
+          - 'delete_matching_keys(span.attributes, "(?i)(cpf|salar)")'
+          # CPF com ou sem pontuação.
+          - 'replace_all_patterns(span.attributes, "value", "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDIGIDO]")'
+          # O número que vem logo depois da palavra salário, em qualquer formato.
+          - 'replace_all_patterns(span.attributes, "value", "(?i)(sal[aá]rio[^\\d\\n\\\\.]{0,20})\\d[\\d.,]*", "$${1}[SALÁRIO REDIGIDO]")'
+          # Valor de mil reais ou mais, mesmo sem rótulo. Os benefícios dos documentos ficam abaixo disso.
+          - 'replace_all_patterns(span.attributes, "value", "\\d{1,3}(\\.\\d{3})+,\\d{2}", "[VALOR REDIGIDO]")'
+          # A mensagem de erro do span repete o texto da exceção.
+          - 'replace_pattern(span.status.message, "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDIGIDO]")'
+          - 'replace_pattern(span.status.message, "(?i)(sal[aá]rio[^\\d\\n\\\\.]{0,20})\\d[\\d.,]*", "$${1}[SALÁRIO REDIGIDO]")'
+          - 'replace_pattern(span.status.message, "\\d{1,3}(\\.\\d{3})+,\\d{2}", "[VALOR REDIGIDO]")'
+      # As mesmas regras para os eventos do span, onde o SDK grava as exceções.
+      - context: spanevent
+        statements:
+          - 'flatten(spanevent.attributes)'
+          - 'delete_matching_keys(spanevent.attributes, "(?i)(cpf|salar)")'
+          - 'replace_all_patterns(spanevent.attributes, "value", "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDIGIDO]")'
+          - 'replace_all_patterns(spanevent.attributes, "value", "(?i)(sal[aá]rio[^\\d\\n\\\\.]{0,20})\\d[\\d.,]*", "$${1}[SALÁRIO REDIGIDO]")'
+          - 'replace_all_patterns(spanevent.attributes, "value", "\\d{1,3}(\\.\\d{3})+,\\d{2}", "[VALOR REDIGIDO]")'
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [transform/redacao]
+      exporters: [otlp_grpc/jaeger]

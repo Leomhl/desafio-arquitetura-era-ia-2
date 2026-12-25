@@ -56,42 +56,53 @@ def ask(body: AskRequest,
     with telemetry.tracer.start_as_current_span("ask") as span:
         span.set_attribute("app.tenant_id", tenant_id)
         span.set_attribute("app.employee_id", x_employee_id or "")
-        span.set_attribute("app.question", question)
+        telemetry.set_content(span, "app.question", question)
 
+        response, origin = answer_question(tenant_id, x_employee_id, question)
+
+        span.set_attribute("app.origin", origin)
+        telemetry.set_content(span, "app.answer", response["answer"])
+        return {**response, "origin": origin}
+
+
+def answer_question(tenant_id: str, employee_id: str | None, question: str) -> tuple[dict, str]:
+    """A resposta e de onde ela veio. Cada etapa é um span filho de "ask"."""
+    step = telemetry.tracer.start_as_current_span
+
+    with step("cache.exact") as span:
         cached = cache.get_exact(question)
-        if cached is not None:
-            span.set_attribute("app.origin", "exact_cache")
-            return {**cached, "origin": "exact_cache"}
+        span.set_attribute("app.cache.hit", cached is not None)
+    if cached is not None:
+        return cached, "exact_cache"
 
+    with step("question.embedding"):
         embedding = llm.embed([question])[0]
+    with step("cache.semantic") as span:
         semantic = cache.get_semantic(embedding)
+        span.set_attribute("app.cache.hit", semantic is not None)
         if semantic is not None:
-            response, similarity = semantic
-            span.set_attribute("app.origin", "semantic_cache")
-            span.set_attribute("app.semantic_similarity", similarity)
-            return {**response, "origin": "semantic_cache"}
+            span.set_attribute("app.cache.similarity", semantic[1])
+    if semantic is not None:
+        return semantic[0], "semantic_cache"
 
-        employee = None
-        if x_employee_id and hr.is_personal(question):
-            employee = hr.get_employee(tenant_id, x_employee_id)
+    employee = None
+    if employee_id and hr.is_personal(question):
+        with step("hr.employee"):
+            employee = hr.get_employee(tenant_id, employee_id)
+    with step("retrieval") as span:
         chunks = retrieval.search(tenant_id, embedding)
-        messages = build_messages(tenant_id, question, chunks, employee)
-        text, usage = llm.chat(messages)
-        answer, cited = parse_model_output(text)
+        span.set_attribute("app.retrieval.documents", ",".join(c["doc_id"] for c in chunks))
+    text = llm.chat(build_messages(tenant_id, question, chunks, employee))
+    answer, cited = parse_model_output(text)
 
-        titles = {c["doc_id"]: c["title"] for c in chunks}
-        sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
-                   if doc_id in titles]
-        response = {"answer": answer, "sources": sources}
+    titles = {c["doc_id"]: c["title"] for c in chunks}
+    sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
+               if doc_id in titles]
+    response = {"answer": answer, "sources": sources}
 
-        cache.put_exact(question, response)
-        cache.put_semantic(question, embedding, response)
-
-        span.set_attribute("app.origin", "model")
-        span.set_attribute("app.prompt", messages[1]["content"])
-        span.set_attribute("app.answer", answer)
-        span.set_attribute("app.total_tokens", usage.get("total_tokens", 0))
-        return {**response, "origin": "model"}
+    cache.put_exact(question, response)
+    cache.put_semantic(question, embedding, response)
+    return response, "model"
 
 
 @app.get("/admin/documents")
