@@ -29,15 +29,18 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 
 CREATE TABLE IF NOT EXISTS answer_cache (
-    cache_key  TEXT PRIMARY KEY,
-    question   TEXT NOT NULL,
-    response   JSONB NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    tenant_id     TEXT NOT NULL,
+    day           DATE NOT NULL,
+    question_hash TEXT NOT NULL,
+    response      JSONB NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, day, question_hash)
 );
 
 CREATE TABLE IF NOT EXISTS semantic_cache (
     id         BIGSERIAL PRIMARY KEY,
-    question   TEXT NOT NULL,
+    tenant_id  TEXT NOT NULL,
+    day        DATE NOT NULL,
     embedding  VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

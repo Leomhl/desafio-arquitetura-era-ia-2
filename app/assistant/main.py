@@ -1,11 +1,12 @@
 import json
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, Header, HTTPException
 
 from . import cache, db, hr, knowledge, llm, retrieval, telemetry
-from .prompt import build_messages
+from .prompt import BRT, build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -68,9 +69,14 @@ def ask(body: AskRequest,
 def answer_question(tenant_id: str, employee_id: str | None, question: str) -> tuple[dict, str]:
     """A resposta e de onde ela veio. Cada etapa é um span filho de "ask"."""
     step = telemetry.tracer.start_as_current_span
+    # Só uma pergunta pessoal leva dados do colaborador ao modelo. A resposta vale para uma pessoa e
+    # para o saldo daquele instante, então ela não lê nem grava os caches.
+    personal = hr.is_personal(question)
+    scope = cache.Scope(tenant_id, datetime.now(BRT).date())
 
     with step("cache.exact") as span:
-        cached = cache.get_exact(question)
+        cached = None if personal else cache.get_exact(scope, question)
+        span.set_attribute("app.cache.bypass", personal)
         span.set_attribute("app.cache.hit", cached is not None)
     if cached is not None:
         return cached, "exact_cache"
@@ -78,7 +84,8 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
     with step("question.embedding"):
         embedding = llm.embed([question])[0]
     with step("cache.semantic") as span:
-        semantic = cache.get_semantic(embedding)
+        semantic = None if personal else cache.get_semantic(scope, embedding)
+        span.set_attribute("app.cache.bypass", personal)
         span.set_attribute("app.cache.hit", semantic is not None)
         if semantic is not None:
             span.set_attribute("app.cache.similarity", semantic[1])
@@ -86,7 +93,7 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
         return semantic[0], "semantic_cache"
 
     employee = None
-    if employee_id and hr.is_personal(question):
+    if personal and employee_id:
         with step("hr.employee"):
             employee = hr.get_employee(tenant_id, employee_id)
     with step("retrieval") as span:
@@ -100,8 +107,9 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
                if doc_id in titles]
     response = {"answer": answer, "sources": sources}
 
-    cache.put_exact(question, response)
-    cache.put_semantic(question, embedding, response)
+    if not personal:
+        cache.put_exact(scope, question, response)
+        cache.put_semantic(scope, embedding, response)
     return response, "model"
 
 
