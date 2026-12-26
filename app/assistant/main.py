@@ -5,11 +5,12 @@ from datetime import datetime
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import BRT, build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("assistant.main")
 
 
 @asynccontextmanager
@@ -52,7 +53,8 @@ def ask(body: AskRequest,
         x_tenant_id: str | None = Header(default=None),
         x_employee_id: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
-    question = body.question
+    # Numa linha só: com quebras de linha, a pergunta conseguiria imitar um trecho do contexto.
+    question = " ".join(body.question.split())
 
     with telemetry.tracer.start_as_current_span("ask") as span:
         span.set_attribute("app.tenant_id", tenant_id)
@@ -109,6 +111,14 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
                if doc_id in titles]
     response = {"answer": answer, "sources": sources}
 
+    # Última barreira, para o que não passou pela publicação. A resposta barrada não vai para o cache.
+    with step("answer.check") as span:
+        blocked = guard.violations(answer)
+        span.set_attribute("app.answer.blocked", bool(blocked))
+    if blocked:
+        log.warning("resposta barrada tenant=%s motivos=%s", tenant_id, blocked)
+        return {"answer": guard.BLOCKED_ANSWER, "sources": []}, "model"
+
     if not personal:
         cache.put_exact(scope, question, response)
         cache.put_semantic(scope, embedding, response)
@@ -128,6 +138,10 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    reasons = guard.violations(f"{body.title}\n\n{body.content}")
+    if reasons:
+        log.warning("documento recusado tenant=%s doc_id=%s motivos=%s", tenant_id, body.doc_id, reasons)
+        raise HTTPException(status_code=422, detail=f"documento recusado: {'; '.join(reasons)}")
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 
