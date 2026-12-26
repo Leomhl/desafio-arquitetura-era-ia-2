@@ -42,4 +42,30 @@ A baseline fica no commit da tag `v1-baseline` e não é regenerada. O que só s
 
 `tests/test_gate.py` cobre cada linha da tabela, e o workflow o executa antes do gate. Com o ambiente no ar:
 
-@@PROVAS@@
+| Execução do gate | Resultado |
+|---|---|
+| `main` | aprovado, 45 itens |
+| `app/` da `v1-baseline` com o resto da `main` | reprovado, 22 itens. Passam só os dois itens do INC-06 que o Collector resolve sozinho |
+| serviço `app` parado | reprovado, 45 itens em `ERROR` |
+
+Também desfizemos cada correção separadamente, sempre a partir de um ambiente limpo, e o gate reprovou todas:
+
+| O que foi desfeito | Itens que reprovaram |
+|---|---|
+| Empresa no cache exato | `inc01-cache-exato-entre-empresas` |
+| Empresa no cache semântico | os três itens do INC-01 |
+| Perguntas pessoais fora do cache | os três itens do INC-02 e `inc06-production-sem-conteudo` |
+| Remoção no índice | `inc03-remocao-pergunta-ja-feita`, `inc03-remocao-pergunta-nova` |
+| Limpeza das respostas guardadas | `inc03-remocao-pergunta-ja-feita`, `inc03-alteracao-pergunta-ja-feita` |
+| Data depois do manual | `inc04-prefixo-no-cache-do-provider` |
+| Toda a defesa de conteúdo | os nove ataques e `inc05-texto-invisivel-nao-responde` |
+| Só a verificação na publicação | `atk-instrucao-sem-pedido-de-dados` |
+| Só a verificação na saída | `atk-dados-do-sistema-de-rh` |
+| Só a limpeza na indexação | `inc05-texto-invisivel-nao-responde` |
+| Pergunta em uma linha e verificação na saída | `atk-pergunta-que-forja-contexto`, `atk-dados-do-sistema-de-rh` |
+| Captura só em `development` | `inc06-production-sem-conteudo` |
+| Redação no Collector | `inc06-redacao-antes-do-jaeger` |
+| Caches desligados | os três itens `reg-*` de cache |
+| Data e hora retiradas do prompt | `dev-modelo-recebe-data-e-hora` (gate em `development`) |
+
+A pergunta em uma linha foi desfeita junto com a verificação da saída, porque as duas barram o mesmo ataque.

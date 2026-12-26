@@ -32,4 +32,9 @@ Item `inc04-prefixo-no-cache-do-provider`: a segunda chamada `answer` precisa te
 
 As mesmas duas perguntas seguidas, antes e depois, em `/admin/calls`:
 
-@@TABELA@@
+| 2ª chamada `answer` | `input_tokens` | `cached_tokens` | `cost_usd` | `duration_ms` |
+|---|---|---|---|---|
+| Aplicação recebida | 1643 | 0 | 0.0045175 | 1369 |
+| Depois da mudança | 1642 | 1408 | 0.001347 | 805 |
+
+O custo volta ao patamar anterior a 12/08 (US$ 0,0013 por chamada).
