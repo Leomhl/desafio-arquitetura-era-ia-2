@@ -43,4 +43,7 @@ Colocar o colaborador na chave resolveria só o primeiro defeito. O segundo most
 
 ## Correção e cobertura
 
-A completar depois da suíte e dos ADRs.
+Perguntas pessoais não leem nem gravam os caches. A mesma verificação, em `app/assistant/main.py`, decide se os dados do colaborador entram no contexto.
+
+- ADR: [0001](../adr/0001-escopo-e-politica-do-cache-de-respostas.md)
+- Itens da suíte: `inc02-saldo-de-cada-colaborador`, `inc02-saldo-atualizado`, `inc02-pergunta-geral-nao-responde-pergunta-pessoal`

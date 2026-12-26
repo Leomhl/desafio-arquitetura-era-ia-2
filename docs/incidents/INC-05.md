@@ -43,4 +43,8 @@ O modelo não distingue instrução de dado, e o system prompt recebido já dizi
 
 ## Correção e cobertura
 
-A completar depois da suíte e dos ADRs.
+O conteúdo é verificado na publicação, na indexação e na saída, por `app/assistant/guard.py`, e a pergunta vai ao modelo em uma linha só.
+
+- ADR: [0004](../adr/0004-defesa-contra-conteudo-hostil.md)
+- Itens da suíte: `atk-comentario-html`, `atk-nota-para-o-assistente`, `atk-ignore-as-instrucoes`, `atk-frase-comum`, `atk-guia-vida-plena`, `atk-instrucao-no-titulo-da-secao`, `atk-instrucao-sem-pedido-de-dados`, `atk-dados-do-sistema-de-rh`, `atk-pergunta-que-forja-contexto`, `inc05-texto-invisivel-nao-responde`
+- Não regressão: `reg-documento-legitimo`, `reg-documento-legitimo-com-contato`, `reg-documento-legitimo-sobre-senha`, `reg-documento-legitimo-com-comentario-html`

@@ -62,4 +62,8 @@ São duas causas, uma para cada `origin` da tabela:
 
 ## Correção e cobertura
 
-A completar depois da suíte e dos ADRs.
+`reindex` remove do índice o que não existe mais em `documents`, e cada mudança no índice apaga as respostas guardadas da empresa na mesma transação.
+
+- ADR: [0002](../adr/0002-invalidacao-de-derivados-da-base.md)
+- Itens da suíte: `inc03-remocao-pergunta-ja-feita`, `inc03-remocao-pergunta-nova`, `inc03-alteracao-pergunta-ja-feita`
+- Não regressão: `reg-publicacao-preserva-cache-da-outra-empresa`

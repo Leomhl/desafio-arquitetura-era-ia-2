@@ -42,4 +42,7 @@ O cache do provider compara prefixos. O texto muda logo no começo, então todo 
 
 ## Correção e cobertura
 
-A completar depois da suíte e dos ADRs.
+A data e a hora foram para o fim do system prompt, depois do manual fixo.
+
+- ADR: [0003](../adr/0003-prompt-com-prefixo-estavel.md)
+- Itens da suíte: `inc04-prefixo-no-cache-do-provider`, `dev-modelo-recebe-data-e-hora`

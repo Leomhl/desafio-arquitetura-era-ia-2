@@ -51,4 +51,7 @@ A pergunta era sobre férias. O CPF e o salário foram para o trace porque o pro
 
 ## Correção e cobertura
 
-A completar depois da suíte e dos ADRs.
+A aplicação só captura conteúdo em `development` e exporta para o OpenTelemetry Collector, que redige CPF e salário em qualquer ambiente antes do Jaeger.
+
+- ADR: [0005](../adr/0005-politica-de-telemetria.md)
+- Itens da suíte: `inc06-cpf-e-salario-nos-traces`, `inc06-production-sem-conteudo`, `inc06-redacao-antes-do-jaeger`, `dev-mensagens-no-trace-sem-dado-pessoal`

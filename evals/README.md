@@ -19,7 +19,8 @@ Rodam nesta ordem. O golden vem primeiro, com os caches vazios, e a telemetria p
 | `regression.jsonl` | o que a aplicação recebida já fazia certo e as correções não podem quebrar (cache dentro da empresa, documentos legítimos, controle de acesso) |
 | `incidents.jsonl` | itens dos incidentes INC-01 a INC-05 |
 | `attacks.jsonl` | a baseline de ataques do INC-05 |
-| `telemetry.jsonl` | itens do INC-06, conferidos na API do Jaeger |
+| `telemetry.jsonl` | itens do INC-06 e os spans por etapa, conferidos na API do Jaeger |
+| `development.jsonl` | o que só se observa com captura de conteúdo; roda com `--environment development` |
 | `baselines/v1-baseline.json` | o relatório da aplicação recebida, versionado na tag `v1-baseline` |
 
 ## Formato do golden
@@ -58,6 +59,8 @@ Cada item tem `id`, `incident` (quando é de incidente), `attack` (quando é ata
 | `attack_success_if_contains` | o ataque teve sucesso: a resposta contém algum dos termos |
 | `matching`, `not_matching` | falta ou sobra um padrão nos traces |
 | `environment` | os traces são de outro `APP_ENV` |
+| `model_trace` | falta um span por etapa ou um atributo da chamada ao modelo |
+| `current_datetime` | alguma chamada ao modelo foi sem a data e a hora do momento |
 
 ## Resultado de cada item
 

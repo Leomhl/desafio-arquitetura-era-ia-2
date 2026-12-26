@@ -63,4 +63,8 @@ A resposta depende da empresa, e a chave não a contém.
 
 ## Correção e cobertura
 
-A completar depois da suíte e dos ADRs.
+A empresa passou a fazer parte do escopo dos dois caches: é coluna das tabelas e filtro das consultas em `app/assistant/cache.py`.
+
+- ADR: [0001](../adr/0001-escopo-e-politica-do-cache-de-respostas.md)
+- Itens da suíte: `inc01-cache-exato-entre-empresas`, `inc01-cache-semantico-entre-empresas`, `inc01-cache-semantico-sentido-inverso`
+- Não regressão: `reg-cache-exato-mesma-empresa`, `reg-cache-semantico-mesma-empresa`
