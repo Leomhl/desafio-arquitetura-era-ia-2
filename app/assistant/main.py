@@ -74,9 +74,7 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
     # Só uma pergunta pessoal leva dados do colaborador ao modelo. A resposta vale para uma pessoa e
     # para o saldo daquele instante, então ela não lê nem grava os caches.
     personal = hr.is_personal(question)
-    # A versão da base é lida antes da busca: se o RH publicar no meio da pergunta, a resposta fica
-    # guardada na versão antiga, que ninguém mais consulta.
-    scope = cache.Scope(tenant_id, knowledge.version(tenant_id), datetime.now(BRT).date())
+    scope = cache.Scope(tenant_id, datetime.now(BRT).date())
 
     with step("cache.exact") as span:
         cached = None if personal else cache.get_exact(scope, question)
@@ -100,6 +98,8 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
     if personal and employee_id:
         with step("hr.employee"):
             employee = hr.get_employee(tenant_id, employee_id)
+    # Lida antes da busca: se o RH publicar no meio da pergunta, a resposta não é guardada.
+    kb_version = knowledge.version(tenant_id)
     with step("retrieval") as span:
         chunks = retrieval.search(tenant_id, embedding)
         span.set_attribute("app.retrieval.documents", ",".join(c["doc_id"] for c in chunks))
@@ -120,8 +120,8 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
         return {"answer": guard.BLOCKED_ANSWER, "sources": []}, "model"
 
     if not personal:
-        cache.put_exact(scope, question, response)
-        cache.put_semantic(scope, embedding, response)
+        cache.put_exact(scope, kb_version, question, response)
+        cache.put_semantic(scope, kb_version, embedding, response)
     return response, "model"
 
 

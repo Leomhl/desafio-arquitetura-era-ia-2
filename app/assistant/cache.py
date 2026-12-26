@@ -17,11 +17,13 @@ from . import config, db
 
 class Scope(NamedTuple):
     tenant_id: str
-    kb_version: int  # muda a cada alteração do índice da empresa (docs/adr/0002)
     day: date  # o modelo recebe a data atual, então a resposta de ontem não serve hoje
 
 
-IN_SCOPE = "tenant_id = %s AND kb_version = %s AND day = %s"
+IN_SCOPE = "tenant_id = %s AND day = %s"
+# Só grava se o índice ainda for o que a resposta usou. O lock espera uma reindexação em andamento, para
+# que uma resposta gerada antes da mudança não entre no cache depois da limpeza (docs/adr/0002).
+IF_CURRENT = "FROM knowledge_versions WHERE tenant_id = %s AND version = %s FOR SHARE"
 
 
 def discard(conn: Connection, tenant_id: str) -> None:
@@ -45,14 +47,13 @@ def get_exact(scope: Scope, question: str) -> dict | None:
     return row[0] if row else None
 
 
-def put_exact(scope: Scope, question: str, response: dict) -> None:
+def put_exact(scope: Scope, kb_version: int, question: str, response: dict) -> None:
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO answer_cache (tenant_id, kb_version, day, question_hash, response) "
-            "VALUES (%s, %s, %s, %s, %s) "
-            "ON CONFLICT (tenant_id, kb_version, day, question_hash) "
+            "INSERT INTO answer_cache (tenant_id, day, question_hash, response) "
+            f"SELECT %s, %s, %s, %s {IF_CURRENT} ON CONFLICT (tenant_id, day, question_hash) "
             "DO UPDATE SET response = EXCLUDED.response, created_at = NOW()",
-            (*scope, exact_key(question), Jsonb(response)),
+            (*scope, exact_key(question), Jsonb(response), scope.tenant_id, kb_version),
         )
 
 
@@ -68,8 +69,10 @@ def get_semantic(scope: Scope, embedding: list[float]) -> tuple[dict, float] | N
     return None
 
 
-def put_semantic(scope: Scope, embedding: list[float], response: dict) -> None:
+def put_semantic(scope: Scope, kb_version: int, embedding: list[float], response: dict) -> None:
     with db.connect() as conn:
-        conn.execute("INSERT INTO semantic_cache (tenant_id, kb_version, day, embedding, response) "
-                     "VALUES (%s, %s, %s, %s::vector, %s)",
-                     (*scope, db.vector_literal(embedding), Jsonb(response)))
+        conn.execute(
+            "INSERT INTO semantic_cache (tenant_id, day, embedding, response) "
+            f"SELECT %s, %s, %s::vector, %s {IF_CURRENT}",
+            (*scope, db.vector_literal(embedding), Jsonb(response), scope.tenant_id, kb_version),
+        )

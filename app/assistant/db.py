@@ -35,18 +35,16 @@ CREATE TABLE IF NOT EXISTS knowledge_versions (
 
 CREATE TABLE IF NOT EXISTS answer_cache (
     tenant_id     TEXT NOT NULL,
-    kb_version    BIGINT NOT NULL,
     day           DATE NOT NULL,
     question_hash TEXT NOT NULL,
     response      JSONB NOT NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (tenant_id, kb_version, day, question_hash)
+    PRIMARY KEY (tenant_id, day, question_hash)
 );
 
 CREATE TABLE IF NOT EXISTS semantic_cache (
     id         BIGSERIAL PRIMARY KEY,
     tenant_id  TEXT NOT NULL,
-    kb_version BIGINT NOT NULL,
     day        DATE NOT NULL,
     embedding  VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL,
     response   JSONB NOT NULL,

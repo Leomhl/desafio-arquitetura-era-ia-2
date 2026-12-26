@@ -77,7 +77,7 @@ def list_documents(tenant_id: str) -> list[dict]:
 
 
 def version(tenant_id: str) -> int:
-    """A versão do índice da empresa, da qual dependem as respostas guardadas em cache."""
+    """Aumenta a cada mudança no índice da empresa."""
     with db.connect() as conn:
         row = conn.execute("SELECT version FROM knowledge_versions WHERE tenant_id = %s", (tenant_id,)).fetchone()
     return row[0] if row else 0
