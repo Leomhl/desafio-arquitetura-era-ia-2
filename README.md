@@ -102,9 +102,8 @@ A saída tem uma linha por item, com o estado na baseline e agora, e o motivo de
 
 O workflow [`gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request: testes unitários, gate em `production` e gate em `development`. Os relatórios ficam anexados à execução.
 
-<!-- LINKS-CI: substituir as duas linhas abaixo depois da publicação -->
-- Execução aprovada na `main`: **PENDENTE DE PUBLICAÇÃO**
-- Execução reprovada por uma correção desfeita de propósito (branch `demo/gate-reprovado`, que tira a empresa do cache e reabre o INC-01): **PENDENTE DE PUBLICAÇÃO**
+- Execução aprovada na `main`: https://github.com/Leomhl/desafio-arquitetura-era-ia-2/actions/runs/51886233448
+- Execução reprovada por uma correção desfeita de propósito (branch `demo/gate-reprovado`, que tira a empresa do cache e reabre o INC-01): https://github.com/Leomhl/desafio-arquitetura-era-ia-2/actions/runs/51886273751
 
 ## Mapa de decisões
 
