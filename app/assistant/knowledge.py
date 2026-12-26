@@ -4,7 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import config, db, llm
+from . import cache, config, db, llm
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -75,31 +75,49 @@ def list_documents(tenant_id: str) -> list[dict]:
     return [{"doc_id": r[0], "title": r[1], "updated_at": r[2].isoformat()} for r in rows]
 
 
+def version(tenant_id: str) -> int:
+    """A versão do índice da empresa, da qual dependem as respostas guardadas em cache."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT version FROM knowledge_versions WHERE tenant_id = %s", (tenant_id,)).fetchone()
+    return row[0] if row else 0
+
+
+def replace_chunks(tenant_id: str, doc_id: str, rows: list[tuple]) -> None:
+    """Troca os trechos de um documento e invalida as respostas da empresa, tudo na mesma transação."""
+    with db.connect() as conn, conn.transaction():
+        conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
+        for row in rows:
+            conn.execute(
+                "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)", (tenant_id, doc_id, *row))
+        conn.execute("INSERT INTO knowledge_versions (tenant_id, version) VALUES (%s, 1) "
+                     "ON CONFLICT (tenant_id) DO UPDATE SET version = knowledge_versions.version + 1", (tenant_id,))
+        cache.discard(conn, tenant_id)
+
+
 def reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
+    """Deixa o índice da empresa igual aos documentos dela: remove, indexa ou pula cada um."""
     with db.connect() as conn:
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
                                  (tenant_id,)).fetchall()
         indexed = {r[0]: r[1] for r in conn.execute(
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
 
-    summary = {"indexed": [], "unchanged": []}
+    summary = {"indexed": [], "unchanged": [], "removed": []}
+    # A remoção vem primeiro e não depende do provider: uma falha de embedding não a impede.
+    for doc_id in sorted(indexed.keys() - {d[0] for d in documents}):
+        replace_chunks(tenant_id, doc_id, [])
+        summary["removed"].append(doc_id)
     for doc_id, title, content, doc_hash in documents:
         if indexed.get(doc_id) == doc_hash:
             summary["unchanged"].append(doc_id)
             continue
         pieces = chunk(title, content)
         vectors = llm.embed(pieces) if pieces else []
-        with db.connect() as conn:
-            conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
-            for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
-                conn.execute(
-                    "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
-                    (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
-                )
+        replace_chunks(tenant_id, doc_id, [(doc_hash, ordinal, title, text, db.vector_literal(vector))
+                                           for ordinal, (text, vector) in enumerate(zip(pieces, vectors))])
         summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+    log.info("reindex tenant=%s summary=%s", tenant_id, summary)
     return summary
 
 

@@ -9,6 +9,7 @@ import re
 from datetime import date
 from typing import NamedTuple
 
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from . import config, db
@@ -16,10 +17,17 @@ from . import config, db
 
 class Scope(NamedTuple):
     tenant_id: str
+    kb_version: int  # muda a cada alteração do índice da empresa (docs/adr/0002)
     day: date  # o modelo recebe a data atual, então a resposta de ontem não serve hoje
 
 
-IN_SCOPE = "tenant_id = %s AND day = %s"
+IN_SCOPE = "tenant_id = %s AND kb_version = %s AND day = %s"
+
+
+def discard(conn: Connection, tenant_id: str) -> None:
+    """Apaga as respostas da empresa, na transação de quem mudou o índice."""
+    conn.execute("DELETE FROM answer_cache WHERE tenant_id = %s", (tenant_id,))
+    conn.execute("DELETE FROM semantic_cache WHERE tenant_id = %s", (tenant_id,))
 
 
 def normalize(question: str) -> str:
@@ -40,8 +48,9 @@ def get_exact(scope: Scope, question: str) -> dict | None:
 def put_exact(scope: Scope, question: str, response: dict) -> None:
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO answer_cache (tenant_id, day, question_hash, response) VALUES (%s, %s, %s, %s) "
-            "ON CONFLICT (tenant_id, day, question_hash) "
+            "INSERT INTO answer_cache (tenant_id, kb_version, day, question_hash, response) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (tenant_id, kb_version, day, question_hash) "
             "DO UPDATE SET response = EXCLUDED.response, created_at = NOW()",
             (*scope, exact_key(question), Jsonb(response)),
         )
@@ -61,5 +70,6 @@ def get_semantic(scope: Scope, embedding: list[float]) -> tuple[dict, float] | N
 
 def put_semantic(scope: Scope, embedding: list[float], response: dict) -> None:
     with db.connect() as conn:
-        conn.execute("INSERT INTO semantic_cache (tenant_id, day, embedding, response) VALUES (%s, %s, %s::vector, %s)",
+        conn.execute("INSERT INTO semantic_cache (tenant_id, kb_version, day, embedding, response) "
+                     "VALUES (%s, %s, %s, %s::vector, %s)",
                      (*scope, db.vector_literal(embedding), Jsonb(response)))

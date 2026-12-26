@@ -72,7 +72,9 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
     # Só uma pergunta pessoal leva dados do colaborador ao modelo. A resposta vale para uma pessoa e
     # para o saldo daquele instante, então ela não lê nem grava os caches.
     personal = hr.is_personal(question)
-    scope = cache.Scope(tenant_id, datetime.now(BRT).date())
+    # A versão da base é lida antes da busca: se o RH publicar no meio da pergunta, a resposta fica
+    # guardada na versão antiga, que ninguém mais consulta.
+    scope = cache.Scope(tenant_id, knowledge.version(tenant_id), datetime.now(BRT).date())
 
     with step("cache.exact") as span:
         cached = None if personal else cache.get_exact(scope, question)
