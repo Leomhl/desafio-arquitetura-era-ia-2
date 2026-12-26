@@ -20,7 +20,6 @@ class Scope(NamedTuple):
     day: date  # o modelo recebe a data atual, então a resposta de ontem não serve hoje
 
 
-IN_SCOPE = "tenant_id = %s AND day = %s"
 # Só grava se o índice ainda for o que a resposta usou. O lock espera uma reindexação em andamento, para
 # que uma resposta gerada antes da mudança não entre no cache depois da limpeza (docs/adr/0002).
 IF_CURRENT = "FROM knowledge_versions WHERE tenant_id = %s AND version = %s FOR SHARE"
@@ -42,8 +41,8 @@ def exact_key(question: str) -> str:
 
 def get_exact(scope: Scope, question: str) -> dict | None:
     with db.connect() as conn:
-        row = conn.execute(f"SELECT response FROM answer_cache WHERE {IN_SCOPE} AND question_hash = %s",
-                           (*scope, exact_key(question))).fetchone()
+        row = conn.execute("SELECT response FROM answer_cache WHERE day = %s AND question_hash = %s",
+                           (scope.day, exact_key(question))).fetchone()
     return row[0] if row else None
 
 
@@ -61,8 +60,8 @@ def get_semantic(scope: Scope, embedding: list[float]) -> tuple[dict, float] | N
     with db.connect() as conn:
         row = conn.execute(
             "SELECT response, 1 - (embedding <=> %s::vector) AS similarity FROM semantic_cache "
-            f"WHERE {IN_SCOPE} ORDER BY embedding <=> %s::vector LIMIT 1",
-            (db.vector_literal(embedding), *scope, db.vector_literal(embedding)),
+            "WHERE day = %s ORDER BY embedding <=> %s::vector LIMIT 1",
+            (db.vector_literal(embedding), scope.day, db.vector_literal(embedding)),
         ).fetchone()
     if row and row[1] >= config.SEMANTIC_CACHE_THRESHOLD:
         return row[0], float(row[1])
